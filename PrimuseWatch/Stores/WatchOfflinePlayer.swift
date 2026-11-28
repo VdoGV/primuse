@@ -204,8 +204,10 @@ extension WatchOfflinePlayer {
     func updateQueue(_ files: [WatchOfflineFile]) { queue = files; publish() }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        // AVAudioPlayer 不是 Sendable，跨回主线程只带一个 ObjectIdentifier 就够了。
+        let finished = ObjectIdentifier(player)
         Task { @MainActor in
-            guard self.player === player else { return }
+            guard let current = self.player, ObjectIdentifier(current) == finished else { return }
             if flag { self.advance(automatically: true) }
             else { self.error = WatchString("ext.watch.offline.playFailed"); self.pause() }
         }
@@ -213,8 +215,9 @@ extension WatchOfflinePlayer {
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         let detail = error?.localizedDescription
+        let failed = ObjectIdentifier(player)
         Task { @MainActor in
-            guard self.player === player else { return }
+            guard let current = self.player, ObjectIdentifier(current) == failed else { return }
             self.error = detail ?? WatchString("ext.watch.offline.playFailed")
             self.pause()
         }
