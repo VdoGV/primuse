@@ -16,16 +16,23 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: 检出
         uses: actions/checkout@v4
 
+      # 卡拉OK 资产包下载扩展用的是 iOS 26 SDK 的 StoreDownloaderExtension，
+      # 所以得挑带 26 SDK 的 Xcode，macos-15 上的 Xcode 16 编不了。
       - name: 选择 Xcode
         run: |
           ls /Applications | grep -i "Xcode" || true
-          sudo xcode-select -s /Applications/Xcode.app
+          for candidate in Xcode_26.4.app Xcode_26.3.app Xcode_26.2.app Xcode_26.1.app Xcode_26.0.app Xcode.app; do
+            if [ -d "/Applications/$candidate" ]; then
+              sudo xcode-select -s "/Applications/$candidate"
+              break
+            fi
+          done
           xcodebuild -version
 
       - name: 安装 XcodeGen
