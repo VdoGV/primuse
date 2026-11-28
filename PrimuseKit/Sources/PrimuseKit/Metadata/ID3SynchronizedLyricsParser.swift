@@ -167,10 +167,15 @@ public enum ID3SynchronizedLyricsParser {
                 bytes = bytes.dropFirst(2)
             }
             let pairs = Array(bytes)
-            units = stride(from: 0, to: pairs.count - 1, by: 2).map { index in
-                bigEndian
-                    ? UInt16(pairs[index]) << 8 | UInt16(pairs[index + 1])
-                    : UInt16(pairs[index + 1]) << 8 | UInt16(pairs[index])
+            // 写成分支而不是三元:新版编译器对这个表达式会判「类型检查超时」。
+            units = stride(from: 0, to: pairs.count - 1, by: 2).map { index -> UInt16 in
+                let first = UInt16(pairs[index])
+                let second = UInt16(pairs[index + 1])
+                if bigEndian {
+                    return first << 8 | second
+                } else {
+                    return second << 8 | first
+                }
             }
         default:
             units = bytes.map(UInt16.init)

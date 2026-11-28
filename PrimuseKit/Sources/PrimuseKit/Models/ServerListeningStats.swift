@@ -24,7 +24,7 @@ public extension MusicSourceType {
              .fnMusic, .daoliyu, .songloft, .audiobookshelf, .synologyAudioStation, .tingReader,
              .baiduPan, .aliyunDrive, .googleDrive, .oneDrive,
              .dropbox, .drime, .pan115, .pan123, .guangya, .pcloud, .infiniCloud,
-             .appleMusic, .local, .appleMusicLibrary:
+             .appleMusic, .local, .appleMusicLibrary, .lxMusic:
             return .unavailable
         }
     }
