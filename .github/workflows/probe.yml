@@ -1,0 +1,8 @@
+name: 探测
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-27
+    steps:
+      - run: ls /Applications | grep -i xcode; xcodebuild -version
