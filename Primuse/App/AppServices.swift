@@ -1250,8 +1250,10 @@ final class AppServices {
         // the services we own. Crash loudly instead.
         dispatchPrecondition(condition: .onQueue(.main))
         FullscreenPlayerEffectSync.shared.install()
+        LXMusicService.installResolver()
 
         let store = SourcesStore()
+        LXMusicSourceProvisioner.ensureIfScriptsExist(in: store)
         let radioStore = RadioStationsStore()
         let sourcesFinishedAt = ProcessInfo.processInfo.systemUptime
         if CloudSyncChannel.usesSynchronizableKeychain() {

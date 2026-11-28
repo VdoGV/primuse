@@ -629,6 +629,7 @@ struct SourcesContentView: View {
     @Environment(MusicScraperService.self) private var scraperService
     @Environment(MetadataBackfillService.self) private var backfill
     @State private var showAddSource = false
+    @State private var showLXMusic = false
     @State private var showTransfer = false
     @State private var editingSource: MusicSource?
     /// 上次没填完、进程被系统结束的源表单, 分别交给添加流程和编辑页。
@@ -791,6 +792,16 @@ struct SourcesContentView: View {
                         stagedDirectories: stagedDirectories,
                         onConfirm: onConfirm
                     )
+                }
+            }
+            .sheet(isPresented: $showLXMusic) {
+                NavigationStack {
+                    LXMusicSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("done") { showLXMusic = false }
+                            }
+                        }
                 }
             }
             .sheet(item: $editingSource, onDismiss: { restoredEditingDraft = nil }) { source in
@@ -973,6 +984,13 @@ struct SourcesContentView: View {
             }
             .buttonStyle(.borderedProminent)
             .prominentLabelOnAccent()
+            // 只有洛雪脚本、没有任何音乐源的人也在这里能进去管理脚本。
+            Button { showLXMusic = true } label: {
+                Label("lx.settings.title", systemImage: "puzzlepiece.extension")
+                    .font(.body)
+                    .frame(maxWidth: 240).padding(.vertical, 4)
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -990,6 +1008,9 @@ struct SourcesContentView: View {
                 Section {
                     globalOfflineModeRow
                 }
+            }
+            Section {
+                lxMusicEntryRow
             }
             ForEach(groupedSources, id: \.0) { category, items in
                 ForEach(items) { source in
@@ -1035,6 +1056,33 @@ struct SourcesContentView: View {
             // revisions without rescanning the library from every card body.
             await backfill.refreshStatusSnapshotOffMain()
         }
+    }
+
+    /// 洛雪音源没有主机、没有目录，卡片上的连接/扫描都无处可点，
+    /// 所以列表里改成一行入口，点开是脚本管理和搜索通道设置。
+    private var lxMusicEntryRow: some View {
+        Button {
+            showLXMusic = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "puzzlepiece.extension")
+                    .font(.title3)
+                    .foregroundStyle(Color(red: 0.23, green: 0.36, blue: 0.66))
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("lx.settings.title")
+                        .font(.subheadline.weight(.medium))
+                    Text("lx.sources.subtitle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var globalOfflineModeRow: some View {
@@ -1940,7 +1988,11 @@ struct SourcesContentView: View {
 
     private var sources: [MusicSource] {
         // 排除正处于"撤销倒计时"被乐观隐藏的源(尚未真正删除)。
-        sourceStore.sources.filter { !optimisticallyHiddenIDs.contains($0.id) }
+        // 洛雪源没有地址也没有文件，卡片上没有可操作的东西，统一走上面的
+        // 「洛雪音源」入口管理脚本，不参与这张列表。
+        sourceStore.sources.filter {
+            !optimisticallyHiddenIDs.contains($0.id) && $0.type != .lxMusic
+        }
     }
 
     private func playableSongs(for source: MusicSource) -> [Song] {

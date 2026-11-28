@@ -4480,6 +4480,8 @@ extension SourceManager {
                 deviceId: source.deviceId,
                 alternateTLSValidationHostname: source.alternateTLSValidationHostname
             )
+        case .lxMusic:
+            connector = LXMusicSource(sourceID: source.id)
         case .local:
             connector = LocalFileSource(
                 sourceID: source.id,

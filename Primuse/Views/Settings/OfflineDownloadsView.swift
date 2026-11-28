@@ -44,8 +44,11 @@ struct OfflineDownloadsView: View {
 
     @Environment(SourceManager.self) private var sourceManager
     @Environment(MusicLibrary.self) private var library
+    @Environment(AudioPlayerService.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var items: [SourceManager.OfflineDownloadItem] = []
+    /// 这一页里能直接点开的洛雪条目，最近一次播过的那首放最上面。
+    @State private var lastPlayedLXID: String?
     @State private var hasLoaded = false
     @State private var selection = Set<String>()
     @State private var pendingRemoval: OfflineDownloadRemovalRequest?
@@ -123,6 +126,14 @@ struct OfflineDownloadsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List(selection: $selection) {
+                if let resume = lxResumeItem {
+                    Section("lx.offline.lastPlayed") {
+                        offlineRowContent(resume, resumable: true)
+                            .contentShape(Rectangle())
+                            .onTapGesture { playLXItem(resume) }
+                            .accessibilityIdentifier("offline.lx.resume")
+                    }
+                }
                 Section {
                     ForEach(items) { item in
                         row(item)
@@ -144,6 +155,10 @@ struct OfflineDownloadsView: View {
                                     Label("offline_downloads_remove", systemImage: "trash")
                                 }
                             }
+                            .modifier(LXOfflinePlayTap(
+                                isPlayable: isLXItem(item),
+                                play: { playLXItem(item) }
+                            ))
                     }
                 } header: {
                     SettingsInfoHeader(verbatim: Self.summaryText(
@@ -196,6 +211,13 @@ struct OfflineDownloadsView: View {
     }
 
     private func row(_ item: SourceManager.OfflineDownloadItem) -> some View {
+        offlineRowContent(item)
+    }
+
+    private func offlineRowContent(
+        _ item: SourceManager.OfflineDownloadItem,
+        resumable: Bool = false
+    ) -> some View {
         HStack(spacing: 12) {
             CachedArtworkView(
                 coverRef: item.song.coverArtFileName,
@@ -227,6 +249,12 @@ struct OfflineDownloadsView: View {
                 }
             }
             Spacer(minLength: 8)
+            if resumable {
+                Image(systemName: "play.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
             if item.byteCount > 0 {
                 Text(verbatim: ByteCountFormatter.string(fromByteCount: item.byteCount, countStyle: .file))
                     .font(.caption)
@@ -235,6 +263,26 @@ struct OfflineDownloadsView: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    // MARK: - 洛雪条目
+
+    private func isLXItem(_ item: SourceManager.OfflineDownloadItem) -> Bool {
+        item.song.sourceID == LXMusicSourceProvisioner.sourceID
+    }
+
+    /// 上次播过的洛雪歌。它不在曲库的「最近播放」里，这一页给一个能接着听的位置。
+    private var lxResumeItem: SourceManager.OfflineDownloadItem? {
+        guard let lastPlayedLXID else { return nil }
+        return items.first { $0.id == lastPlayedLXID }
+    }
+
+    private func playLXItem(_ item: SourceManager.OfflineDownloadItem) {
+        let lxItems = items.filter(isLXItem)
+        guard let index = lxItems.firstIndex(where: { $0.id == item.id }) else { return }
+        lastPlayedLXID = item.id
+        Task { await LXOfflineLibrary.shared.notePlayed(item.id) }
+        Task { await player.play(queue: lxItems.map(\.song), startingAt: index) }
     }
 
     @ToolbarContentBuilder
@@ -457,8 +505,21 @@ struct OfflineDownloadsView: View {
             loaded = await sourceManager.offlineDownloadItems(in: songs)
         }
         guard !Task.isCancelled else { return }
-        items = loaded
-        selection.formIntersection(Set(loaded.map(\.id)))
+        // 洛雪在线歌不在曲库里，单独从离线索引拼进来；只在这一页列整库时合并，
+        // 按源过滤进来时不掺别的源的条目。
+        var merged = loaded
+        if sourceID == nil {
+            let lxItems = await LXOfflineService.offlineItems(sourceManager: sourceManager)
+            let existing = Set(merged.map(\.id))
+            merged.append(contentsOf: lxItems.filter { !existing.contains($0.id) })
+        }
+        guard !Task.isCancelled else { return }
+        items = merged
+        selection.formIntersection(Set(merged.map(\.id)))
+        let recent = await LXOfflineLibrary.shared.recentPaths()
+        lastPlayedLXID = recent.first { path in
+            merged.contains { $0.id == path }
+        }
         hasLoaded = true
     }
 
@@ -468,5 +529,20 @@ struct OfflineDownloadsView: View {
             songCount,
             ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
         )
+    }
+}
+
+/// 洛雪条目点一下直接播；其它源的行保持原来的选择语义不动。
+private struct LXOfflinePlayTap: ViewModifier {
+    let isPlayable: Bool
+    let play: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPlayable {
+            content.onTapGesture(perform: play)
+        } else {
+            content
+        }
     }
 }

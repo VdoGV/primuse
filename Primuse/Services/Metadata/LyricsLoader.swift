@@ -389,6 +389,20 @@ enum LyricsLoader {
             )
         }
 
+        // 洛雪在线歌曲没有本地文件，歌词只能向脚本要（`local` 源的 lyric 动作）。
+        // 拿不到就当没有，继续走后面的兜底，不要在这里截断。
+        if song.sourceID == LXMusicSourceProvisioner.sourceID,
+           let text = try? await LXMusicService.shared.lyricsText(forPath: song.filePath),
+           !text.isEmpty,
+           let lines = await LyricsParser.decodeAndParseDocument(
+               Data(text.utf8),
+               label: "LX",
+               fileName: "lx.lrc"
+           ),
+           !lines.isEmpty {
+            return lines
+        }
+
         if !isPinned,
            usesAudioCacheSidecar(for: song),
            let cachedAudioURL = sourceManager.cachedURL(for: song),

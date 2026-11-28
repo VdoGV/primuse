@@ -1,0 +1,88 @@
+name: 构建
+
+# 只出一份未签名的 iOS 包，用来验证工程能编过、顺便给真机自签留个产物。
+# 正式分发仍旧走 Xcode / TestFlight，这里不碰任何证书与 secret。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 选择 Xcode
+        run: |
+          ls /Applications | grep -i "Xcode" || true
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      # project.yml 的 sources 是目录，新增文件不需要手改 pbxproj。
+      - name: 生成工程
+        run: xcodegen generate --spec project.yml
+
+      - name: 缓存 SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml') }}
+
+      - name: 归档（关闭签名）
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Primuse.xcodeproj \
+            -scheme Primuse \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Primuse.xcarchive" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            archive 2>&1 | tee "$RUNNER_TEMP/archive.log" | tail -n 400
+
+      - name: 打包未签名 IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Primuse.xcarchive/Products/Applications/Primuse.app"
+          if [ ! -d "$app" ]; then
+            echo "没找到 Primuse.app，归档产物如下："
+            find "$RUNNER_TEMP/Primuse.xcarchive" -maxdepth 3 -name "*.app" -print
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/Primuse-unsigned.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/Primuse-unsigned.ipa"
+
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Primuse-unsigned-ipa
+          path: |
+            ${{ runner.temp }}/Primuse-unsigned.ipa
+            ${{ runner.temp }}/archive.log
+          if-no-files-found: warn
+          retention-days: 14

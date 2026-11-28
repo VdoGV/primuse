@@ -1342,6 +1342,9 @@ struct RecentPlaybackSection: View {
     var startupSongs: [Song] = []
     @Environment(MusicLibrary.self) private var library
     @Environment(AudioPlayerService.self) private var player
+    /// 洛雪的歌不在曲库里，最近播放得单独取一份，放在这一排最前面。
+    // crash-pattern: allow library-array-property 至多 6 首的洛雪最近播放窗口
+    @State private var lxRecent: [Song] = []
 
     private enum Content {
         case song(Song), album(Album), playlist(Playlist), smartPlaylist(SmartPlaylist), artist(Artist)
@@ -1368,6 +1371,8 @@ struct RecentPlaybackSection: View {
     private struct Tile: Identifiable {
         let id: String
         let content: Content
+        /// 洛雪条目要显示「洛雪音源」而不是「歌曲」。
+        var subtitle: String?
     }
 
     private var tiles: [Tile] {
@@ -1388,7 +1393,14 @@ struct RecentPlaybackSection: View {
             }
         }
         let playlists = Dictionary(library.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return Array(RecentPlaybackHistory.merging(items).compactMap { item -> Tile? in
+        let lxTiles = lxRecent.map { song in
+            Tile(
+                id: "song:\(song.id)",
+                content: .song(song),
+                subtitle: String(localized: "lx.source.defaultName")
+            )
+        }
+        let merged = RecentPlaybackHistory.merging(items).compactMap { item -> Tile? in
             let content: Content?
             switch item.kind {
             case .song:
@@ -1402,7 +1414,8 @@ struct RecentPlaybackSection: View {
             case .artist: content = (library.visibleArtist(id: item.entityID) ?? library.visibleAlbumArtist(id: item.entityID)).map(Content.artist)
             }
             return content.map { Tile(id: item.id, content: $0) }
-        }.prefix(limit))
+        }
+        return Array((lxTiles + merged).prefix(limit))
     }
 
     var body: some View {
@@ -1430,6 +1443,9 @@ struct RecentPlaybackSection: View {
                 }
             }
             .padding(.horizontal, horizontalInset)
+            .task(id: player.currentSong?.id) {
+                lxRecent = await LXOfflineService.recentSongs(limit: 6)
+            }
         }
     }
 
@@ -1438,7 +1454,14 @@ struct RecentPlaybackSection: View {
         switch tile.content {
         // 跟着首页一起滚动:macOS 15 上不能用系统按钮和 NavigationLink,原因见 `PMScrollingButton`。
         case .song(let song):
-            PMScrollingButton { Task { await player.play(queue: [song]) } } label: { label(tile.content) }
+            PMScrollingButton {
+                Task {
+                    if song.sourceID == LXMusicSourceProvisioner.sourceID {
+                        await LXOfflineLibrary.shared.notePlayed(song.id)
+                    }
+                    await player.play(queue: [song])
+                }
+            } label: { label(tile.content, subtitle: tile.subtitle) }
         case .album(let album):
             #if os(macOS)
             MacHomeDetailLink(album: album) { label(tile.content) }
@@ -1466,12 +1489,16 @@ struct RecentPlaybackSection: View {
         }
     }
 
-    private func label(_ content: Content) -> some View {
+    private func label(_ content: Content, subtitle: String? = nil) -> some View {
         HStack(spacing: 10) {
             artwork(content).frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(content.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(content.kindTitle).font(.caption).foregroundStyle(.secondary)
+                if let subtitle {
+                    Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(content.kindTitle).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
         }

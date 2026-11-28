@@ -3004,6 +3004,7 @@ struct SongListView: View {
             return Color(red: 0.98, green: 0.66, blue: 0.28)
         case .aliyunDrive, .googleDrive, .oneDrive, .dropbox, .drime, .pan115, .pan123,
              .guangya, .pcloud, .infiniCloud: return Color(red: 0.42, green: 0.68, blue: 0.96)
+        case .lxMusic: return Color(red: 0.23, green: 0.36, blue: 0.66)
         case .local: return PMColor.textFaint
         }
     }

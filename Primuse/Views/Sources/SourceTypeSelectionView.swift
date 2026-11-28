@@ -1493,6 +1493,7 @@ extension MusicSourceType {
 
         // Apple 与本机
         case .appleMusic: sourceBrandColor(0xFA2D48)
+        case .lxMusic: sourceBrandColor(0x3B5BA9)
         case .appleMusicLibrary: sourceBrandColor(0x5E5CE6)
         case .local: sourceBrandColor(0x5A6270)
         }

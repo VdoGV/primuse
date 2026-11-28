@@ -97,6 +97,9 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
 
     // Streaming
     case appleMusic
+    /// 洛雪（LX Music）风格的自定义源脚本。脚本由用户导入，仓库不内置任何脚本；
+    /// 源本身只提供"歌曲信息换直链"，没有目录、没有曲库扫描。
+    case lxMusic
 
     // Local
     case local
@@ -165,6 +168,8 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
         case .guangya:
             return String(localized: "src.displayName.guangya", bundle: Bundle.primuseKit)
         case .appleMusic: return "Apple Music"
+        case .lxMusic:
+            return String(localized: "src.displayName.lxMusic", bundle: Bundle.primuseKit)
         case .local:
             return PMString("src.displayName.local")
         case .appleMusicLibrary:
@@ -206,6 +211,7 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
         case .guangya: return "cloud.fill"
         case .pcloud: return "cloud.fill"
         case .appleMusic: return "music.note"
+        case .lxMusic: return "puzzlepiece.extension"
         case .local:
             #if os(macOS)
             return "desktopcomputer"
@@ -343,7 +349,7 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
     public var supportsFileDeletion: Bool {
         switch self {
         case .upnp, .subsonic, .navidrome, .airsonic, .gonic, .zspace, .fnos, .daoliyu, .songloft,
-             .synologyAudioStation, .tingReader, .guangya, .appleMusic, .appleMusicLibrary:
+             .synologyAudioStation, .tingReader, .guangya, .appleMusic, .lxMusic, .appleMusicLibrary:
             return false
         default:
             return true
@@ -422,7 +428,7 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
             return .mediaServer
         case .baiduPan, .aliyunDrive, .googleDrive, .oneDrive, .dropbox, .drime, .pan115, .pan123,
              .guangya, .pcloud, .infiniCloud: return .cloudDrive
-        case .appleMusic: return .streaming
+        case .appleMusic, .lxMusic: return .streaming
         case .local, .appleMusicLibrary: return .local
         }
     }
@@ -464,7 +470,7 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
         case .pan123: return 0
         case .guangya: return 0
         case .pcloud: return 0
-        case .appleMusic: return 0
+        case .appleMusic, .lxMusic: return 0
         case .local: return 0
         case .appleMusicLibrary: return 0
         }
@@ -742,6 +748,8 @@ public enum MusicSourceType: String, Codable, Sendable, CaseIterable {
         case .guangya:
             return String(localized: "src.subtitle.guangya", bundle: Bundle.primuseKit)
         case .appleMusic: return PMString("src.subtitle.appleMusic")
+        case .lxMusic:
+            return String(localized: "src.subtitle.lxMusic", bundle: Bundle.primuseKit)
         case .local:
             #if os(macOS)
             return PMString("src.subtitle.local.mac")

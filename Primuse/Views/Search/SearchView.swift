@@ -570,6 +570,7 @@ struct SearchView: View {
     @AppStorage(ServerSearchFeatureSettings.enabledKey)
     private var serverSearchEnabled = false
     @State private var serverSearch = ServerSongSearchService()
+    @State private var lxSearch = LXSongSearchService()
     @AppStorage(SearchResultSectionLayout.orderKey)
     private var resultSectionOrderRawValue = ""
     @AppStorage(SearchResultSectionLayout.hiddenKey)
@@ -735,6 +736,15 @@ struct SearchView: View {
 
     private var visibleServerSearchHits: [ServerSearchHit] {
         serverSearchActive ? serverSearch.hits : []
+    }
+
+    /// 洛雪在线结果：只在根范围、并且用户填了搜索通道地址时存在。
+    private var lxSearchActive: Bool {
+        scope == nil && LXSongSearchService.isConfigured
+    }
+
+    private var visibleLXHits: [LXSearchResult] {
+        lxSearchActive ? lxSearch.hits : []
     }
 
     private var resultLayout: SearchResultLayout {
@@ -3885,6 +3895,12 @@ struct SearchView: View {
                     resultSection(section)
                 }
             }
+
+            // 洛雪在线结果不参与「调整搜索结果」的分类顺序：它只有在用户填了
+            // 搜索通道地址时才存在，单独挂在列表末尾更像一个外加的通道。
+            if lxSearchActive {
+                lxSearchSection
+            }
         }
         .listStyle(.plain)
         // iPhone Duo 竖栏：结果行停在竖栏左侧，横滑的一排铺到屏幕右缘；上面的范围与分类选择不在列表里。
@@ -3953,6 +3969,208 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var lxSearchSection: some View {
+        let hits = visibleLXHits
+        let isSearching = lxSearch.isSearching
+        let message = lxSearch.message
+        if !hits.isEmpty || isSearching || message != nil {
+            Section {
+                if hits.isEmpty {
+                    HStack(spacing: 10) {
+                        if isSearching {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(verbatim: message ?? String(localized: "lx.search.searching"))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
+                        lxSearchRow(hit, number: index + 1)
+                    }
+                }
+            } header: {
+                Label("lx.search.section", systemImage: "globe.asia.australia")
+            }
+        }
+    }
+
+    private func lxSearchRow(_ hit: LXSearchResult, number: Int) -> some View {
+        let song = LXSongSearchService.song(for: hit)
+        let isCurrent = player.currentSong?.id == song.id
+        let subtitle = lxSearchSubtitle(for: hit)
+        return HStack(spacing: 8) {
+            Button {
+                playLXHit(hit)
+            } label: {
+                HStack(spacing: 12) {
+                    lxHitArtwork(hit)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            SongRowTrackNumber(number: number, largestNumber: visibleLXHits.count)
+                            Text(verbatim: hit.title)
+                                .font(.subheadline)
+                                .foregroundStyle(isCurrent ? Color.accentColor : Color.primary)
+                                .lineLimit(1)
+                        }
+                        if !subtitle.isEmpty {
+                            Text(verbatim: subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    lxDownloadBadge(for: song)
+                    if let duration = hit.duration, duration > 0 {
+                        Text(verbatim: duration.formattedDuration)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                lxHitMenu(hit)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("a11y_more_actions")
+        }
+        .contextMenu { lxHitMenu(hit) }
+    }
+
+    /// 下载状态直接长在结果行上：下过的显示「已下载」，正在下的显示百分比。
+    @ViewBuilder
+    private func lxDownloadBadge(for song: Song) -> some View {
+        let snapshot = sourceManager.offlineAudioSnapshot(for: song)
+        switch snapshot.state {
+        case .pinned:
+            Label("lx.offline.state.downloaded", systemImage: "arrow.down.circle.fill")
+                .labelStyle(.iconOnly)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("lx.offline.state.downloaded"))
+        case .downloading:
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(verbatim: String(
+                    format: String(localized: "lx.offline.state.downloading"),
+                    lxDownloadPercent(snapshot, song: song)
+                ))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func lxDownloadPercent(_ snapshot: OfflineAudioCacheSnapshot, song: Song) -> Int {
+        if let progress = snapshot.progress, progress > 0 {
+            return Int((progress * 100).rounded())
+        }
+        guard song.fileSize > 0, let bytes = snapshot.byteCount, bytes > 0 else { return 0 }
+        return Int((Double(bytes) / Double(song.fileSize) * 100).rounded())
+    }
+
+    @ViewBuilder
+    private func lxHitMenu(_ hit: LXSearchResult) -> some View {
+        Button {
+            downloadLXHit(hit)
+        } label: {
+            Label("lx.action.download", systemImage: "arrow.down.circle")
+        }
+        Button {
+            insertLXHitNext(hit)
+        } label: {
+            Label(String(localized: "insert_next"), systemImage: "text.line.first.and.arrowtriangle.forward")
+        }
+        Button {
+            appendLXHitToQueue(hit)
+        } label: {
+            Label(String(localized: "add_to_queue"), systemImage: "text.line.last.and.arrowtriangle.forward")
+        }
+    }
+
+    @ViewBuilder
+    private func lxHitArtwork(_ hit: LXSearchResult) -> some View {
+        if let coverURL = hit.coverURL {
+            AsyncImage(url: coverURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    lxHitArtworkPlaceholder
+                }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        } else {
+            lxHitArtworkPlaceholder
+        }
+    }
+
+    private var lxHitArtworkPlaceholder: some View {
+        Image(systemName: "music.note")
+            .font(.system(size: 18))
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(PMColor.card)
+            )
+    }
+
+    private func lxSearchSubtitle(for hit: LXSearchResult) -> String {
+        [
+            hit.artistName,
+            hit.albumName,
+            hit.provider.rawValue.uppercased(),
+        ]
+        .compactMap { value -> String? in
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        .joined(separator: " · ")
+    }
+
+    private func playLXHit(_ hit: LXSearchResult) {
+        Task { await LXOfflineLibrary.shared.notePlayed(hit.virtualPath) }
+        let songs = visibleLXHits.map(LXSongSearchService.song(for:))
+        let index = visibleLXHits.firstIndex(where: { $0.id == hit.id }) ?? 0
+        addRecentSearch(searchText)
+        let queue = songs.isEmpty ? [LXSongSearchService.song(for: hit)] : songs
+        Task { await player.play(queue: queue, startingAt: index) }
+    }
+
+    private func insertLXHitNext(_ hit: LXSearchResult) {
+        guard player.insertNextInQueue([LXSongSearchService.song(for: hit)]) != nil else { return }
+        QueueReceipt.announce(.next, systemImage: "text.line.first.and.arrowtriangle.forward")
+    }
+
+    /// 在线歌曲本身不在曲库里，离线缓存直接按这一首下发：
+    /// 缓存写完后它就和库里的歌一样能断网播放。
+    private func downloadLXHit(_ hit: LXSearchResult) {
+        Task { _ = await LXOfflineService.download(hit, sourceManager: sourceManager) }
+    }
+
+    private func appendLXHitToQueue(_ hit: LXSearchResult) {
+        player.appendToQueue([LXSongSearchService.song(for: hit)])
+        QueueReceipt.announce(.last, systemImage: "text.line.last.and.arrowtriangle.forward")
     }
 
     private func serverSearchRow(_ hit: ServerSearchHit, number: Int) -> some View {
@@ -4786,6 +5004,12 @@ struct SearchView: View {
     }
 
     private func performServerSearch(query: String) {
+        // 洛雪在线通道和媒体服务器搜索互相独立：没配服务端也能单独用它。
+        if lxSearchActive {
+            lxSearch.search(query: query)
+        } else {
+            lxSearch.clear()
+        }
         guard serverSearchActive else {
             serverSearch.clear()
             return

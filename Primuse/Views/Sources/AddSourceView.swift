@@ -860,6 +860,8 @@ struct AddSourceView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
+        case .lxMusic:
+            macSection(nil) { EmptyView() }
         case .appleMusicLibrary:
             macSection(nil) {
                 Label("apple_music_library_hint", systemImage: "music.note.house")
@@ -1693,6 +1695,8 @@ struct AddSourceView: View {
             #else
             EmptyView()
             #endif
+        case .lxMusic:
+            Section { EmptyView() }
         case .appleMusicLibrary:
             Section {
                 Label("apple_music_library_hint", systemImage: "music.note.house")
