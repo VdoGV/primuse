@@ -15,6 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 上游当前要 iOS 27 SDK(Xcode 27.2),GitHub 的 macos-26 镜像最高只有 Xcode 26.6，
+  # 整包这一枝在那边编不过。这一枝只编 PrimuseKit,至少保证新增的纯逻辑部分是可编译的。
+  kit:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+      - name: 生成工程
+        run: xcodegen generate --spec project.yml
+      - name: 编 PrimuseKit
+        run: |
+          set -o pipefail
+          # 没有 PrimuseKit 的 scheme，直接按 target 编。
+          xcodebuild -project Primuse.xcodeproj -target PrimuseKit \
+            -configuration Debug -sdk iphoneos -arch arm64 \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -n 300
+
   build:
     runs-on: macos-26
     timeout-minutes: 90
